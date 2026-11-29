@@ -609,7 +609,7 @@ export default function Home() {
                   />
                   <button
                     type="submit"
-                    disabled={!draftUtterance.trim() || mode === "analyzing"}
+                    disabled={!draftUtterance.trim() || !session || mode === "analyzing"}
                     className="primary shrink-0 text-xs sm:text-sm"
                   >
                     <Send className="mr-1.5 h-3.5 w-3.5" /> Send
