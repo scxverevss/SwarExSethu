@@ -12,8 +12,8 @@ import {
   HeartHandshake,
   Languages,
   ArrowUpRight,
-  Wifi,
   RefreshCw,
+  UserPlus,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { VoiceOrb } from "@/components/VoiceOrb";
@@ -81,6 +81,13 @@ export default function Home() {
   const [ragas, setRagas] = useState<any[]>(DEFAULT_RAGAS);
   const [windDownActive, setWindDownActive] = useState(false);
 
+  const [quickName, setQuickName] = useState("");
+  const [quickAge, setQuickAge] = useState(70);
+  const [quickLang, setQuickLang] = useState("hi");
+  const [quickConditions, setQuickConditions] = useState("");
+  const [quickContact, setQuickContact] = useState("112");
+  const [creatingProfile, setCreatingProfile] = useState(false);
+
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -143,6 +150,32 @@ export default function Home() {
       setLanguage(p?.preferred_language || "en");
     }
   }, [selectedProfileId, profiles]);
+
+  const handleQuickCreateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickName.trim()) return;
+    setCreatingProfile(true);
+    setError("");
+    try {
+      const created = await api.createProfile({
+        elder_name: quickName.trim(),
+        age: Number(quickAge) || 70,
+        preferred_language: quickLang,
+        baseline_conditions: quickConditions.trim(),
+        emergency_contact: quickContact.trim() || "112",
+      });
+      setProfiles((prev) => [created, ...prev]);
+      setSelectedProfileId(created.id);
+      setProfile(created);
+      setLanguage(created.preferred_language || quickLang);
+      setQuickName("");
+      setQuickConditions("");
+    } catch (err: any) {
+      setError(err?.message || "Could not create elder profile.");
+    } finally {
+      setCreatingProfile(false);
+    }
+  };
 
   const browserSpeak = useCallback((text: string, lang: string) => {
     if (!("speechSynthesis" in window)) {
@@ -419,7 +452,6 @@ export default function Home() {
       />
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
-        {/* Hero & Profile Selector Bar */}
         <section className="glass-card p-5 sm:p-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
@@ -445,7 +477,11 @@ export default function Home() {
                   className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-medium text-slate-800"
                 >
                   <option value="">
-                    {loadingProfiles ? "Connecting to API…" : "Select elder profile"}
+                    {loadingProfiles
+                      ? "Connecting to API…"
+                      : profiles.length
+                        ? "Select elder profile"
+                        : "No profiles yet"}
                   </option>
                   {profiles.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -459,9 +495,13 @@ export default function Home() {
                 type="button"
                 onClick={loadProfiles}
                 disabled={loadingProfiles}
-                className="secondary text-xs sm:text-sm h-[38px] whitespace-nowrap"
+                className="secondary text-xs sm:text-sm h-[38px] whitespace-nowrap inline-flex items-center"
               >
-                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 text-swar-600 ${loadingProfiles ? "animate-spin" : ""}`} />
+                <RefreshCw
+                  className={`w-3.5 h-3.5 mr-1.5 shrink-0 text-swar-600 ${
+                    loadingProfiles ? "animate-spin" : ""
+                  }`}
+                />
                 Sync API
               </button>
             </div>
@@ -477,41 +517,112 @@ export default function Home() {
           )}
         </section>
 
-        {/* Connection / Profile Selection Prompt */}
         {!selectedProfileId || !profile ? (
-          <section className="glass-card p-8 sm:p-10 text-center max-w-2xl mx-auto">
-            <div className="w-14 h-14 rounded-2xl bg-swar-50 text-swar-700 border border-swar-200 flex items-center justify-center mx-auto mb-4">
-              <Wifi className="w-7 h-7" />
+          <section className="glass-card p-6 sm:p-8 max-w-2xl mx-auto">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-swar-50 text-swar-700 border border-swar-200 flex items-center justify-center shrink-0">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">
+                    {loadingProfiles
+                      ? "Loading Elder Profiles…"
+                      : profiles.length
+                        ? "Select an Elder Profile"
+                        : "Add Elder Profile to Start Check-In"}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    {backendStatus === "online"
+                      ? "Connected to SwarExSethu backend API."
+                      : "Check backend connection or add an elder profile below."}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                  backendStatus === "online"
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-slate-100 text-slate-600 border border-slate-200"
+                }`}
+              >
+                {backendStatus === "online" ? "API Live" : "Syncing"}
+              </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-              {loadingProfiles
-                ? "Connecting to SwarExSethu API…"
-                : backendStatus === "offline"
-                  ? "Backend API Unreachable"
-                  : "Select an Elder Profile to Begin"}
-            </h2>
-            <p className="text-sm text-slate-600 mt-2 max-w-lg mx-auto">
-              {loadingProfiles
-                ? "Checking Render API availability and loading elder profiles."
-                : backendStatus === "offline"
-                  ? "Verify NEXT_PUBLIC_API_URL on Vercel points to your Render backend and CORS_ORIGINS on Render includes this exact Vercel domain."
-                  : "Choose an elder profile from the selector above or review configuration in Profiles & Meds."}
-            </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button type="button" onClick={loadProfiles} className="primary whitespace-nowrap">
-                <RefreshCw className="w-4 h-4 mr-2" /> Retry Connection
-              </button>
-              <Link href="/settings" className="secondary whitespace-nowrap">
-                Open Profiles &amp; Meds <ArrowUpRight className="w-4 h-4 ml-1 shrink-0" />
-              </Link>
-              <Link href="/caregiver" className="secondary whitespace-nowrap">
-                Caregiver Bridge <ArrowUpRight className="w-4 h-4 ml-1 shrink-0" />
-              </Link>
-            </div>
+
+            <form onSubmit={handleQuickCreateProfile} className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label>Elder name</label>
+                <input
+                  value={quickName}
+                  onChange={(e) => setQuickName(e.target.value)}
+                  placeholder="e.g. Amma"
+                  className="w-full"
+                  required
+                />
+              </div>
+              <div>
+                <label>Age</label>
+                <input
+                  type="number"
+                  value={quickAge}
+                  onChange={(e) => setQuickAge(Number(e.target.value) || 70)}
+                  className="w-full"
+                />
+              </div>
+              <div>
+                <label>Preferred language</label>
+                <select
+                  value={quickLang}
+                  onChange={(e) => setQuickLang(e.target.value)}
+                  className="w-full"
+                >
+                  {LANG_OPTIONS.map((o) => (
+                    <option key={o.code} value={o.code}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label>Emergency contact</label>
+                <input
+                  value={quickContact}
+                  onChange={(e) => setQuickContact(e.target.value)}
+                  placeholder="112"
+                  className="w-full"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label>Baseline conditions</label>
+                <input
+                  value={quickConditions}
+                  onChange={(e) => setQuickConditions(e.target.value)}
+                  placeholder="e.g. Hypertension, Type 2 Diabetes"
+                  className="w-full"
+                />
+              </div>
+              <div className="sm:col-span-2 pt-2 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link href="/settings" className="secondary text-xs sm:text-sm whitespace-nowrap inline-flex items-center">
+                    Profiles &amp; Meds <ArrowUpRight className="w-3.5 h-3.5 ml-1 shrink-0" />
+                  </Link>
+                  <Link href="/caregiver" className="secondary text-xs sm:text-sm whitespace-nowrap inline-flex items-center">
+                    Caregiver Bridge <ArrowUpRight className="w-3.5 h-3.5 ml-1 shrink-0" />
+                  </Link>
+                </div>
+                <button
+                  type="submit"
+                  disabled={creatingProfile || !quickName.trim()}
+                  className="primary whitespace-nowrap inline-flex items-center"
+                >
+                  {creatingProfile ? "Adding…" : "Add & Open Check-In"}
+                </button>
+              </div>
+            </form>
           </section>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Main Voice Check-In Stage */}
             <section className="lg:col-span-8 glass-card p-6 sm:p-8 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-100">
                 <div className="flex items-center gap-3.5">
@@ -582,7 +693,6 @@ export default function Home() {
                 />
               ) : (
                 <>
-                  {/* Language Chips + Voice Input Switcher + Voice Orb */}
                   <div className="rounded-2xl bg-gradient-to-b from-slate-50/90 to-white border border-slate-200/70 p-6 flex flex-col items-center">
                     <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4">
                       {LANG_OPTIONS.map((opt) => (
@@ -640,7 +750,6 @@ export default function Home() {
                       micOn={isRecording}
                     />
 
-                    {/* Audio Telemetry Strip */}
                     <div className="mt-5 w-full max-w-xs flex items-center gap-3 text-xs text-slate-500">
                       <span>Level</span>
                       <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
@@ -652,7 +761,6 @@ export default function Home() {
                       <span className="font-mono text-[11px]">SNR {Math.round(snr)} dB</span>
                     </div>
 
-                    {/* Direct Wispr Flow / Utterance Input Box */}
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -676,14 +784,13 @@ export default function Home() {
                       <button
                         type="submit"
                         disabled={!draftUtterance.trim() || mode === "analyzing"}
-                        className="primary text-xs sm:text-sm shrink-0"
+                        className="primary text-xs sm:text-sm shrink-0 inline-flex items-center"
                       >
                         <Send className="w-3.5 h-3.5 mr-1.5" /> Send Turn
                       </button>
                     </form>
                   </div>
 
-                  {/* Conversation Dialogue Cards */}
                   <div className="grid grid-cols-1 gap-4">
                     <div className="rounded-2xl bg-slate-50 p-4 sm:p-5 border border-slate-200/70">
                       <div className="flex items-center justify-between mb-1.5">
@@ -713,7 +820,7 @@ export default function Home() {
                           <button
                             type="button"
                             onClick={() => speakText(assistantText, language)}
-                            className="secondary text-xs py-1 px-2.5"
+                            className="secondary text-xs py-1 px-2.5 inline-flex items-center"
                             title="Repeat aloud"
                           >
                             <Volume2 className="w-3.5 h-3.5 mr-1 text-swar-600" /> Replay Voice
@@ -724,7 +831,6 @@ export default function Home() {
                     )}
                   </div>
 
-                  {/* Medications Due */}
                   {meds.length > 0 && (
                     <div className="pt-2">
                       <div className="flex items-center justify-between mb-2.5">
@@ -739,7 +845,6 @@ export default function Home() {
                     </div>
                   )}
 
-                  {/* Session Summary */}
                   {summary && (
                     <div className="rounded-2xl bg-blue-50/90 p-4 border border-blue-200/80">
                       <div className="text-xs font-bold uppercase tracking-wider text-blue-800 mb-1">
@@ -752,9 +857,7 @@ export default function Home() {
               )}
             </section>
 
-            {/* Right Companion Rail */}
             <aside className="lg:col-span-4 space-y-6">
-              {/* Service Health & Caregiver Safety Card */}
               <div className="glass-card p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -804,9 +907,7 @@ export default function Home() {
                 </div>
 
                 <div className="pt-1">
-                  <p className="text-xs text-slate-500 mb-2">
-                    Live session triggers:
-                  </p>
+                  <p className="text-xs text-slate-500 mb-2">Live session triggers:</p>
                   <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
@@ -844,7 +945,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Evening Wind-Down Raga Player */}
               <WindDown
                 ragas={ragas}
                 active={windDownActive}
