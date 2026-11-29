@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -662,22 +662,29 @@ export default function Home() {
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50">
-                <img
-                  src="/images/care-checkin.jpg"
-                  alt={t.careCheckinLabel}
-                  className="h-44 w-full object-cover"
-                />
+                <div className="flex h-36 items-center justify-center border-b border-indigo-100/80 bg-gradient-to-br from-indigo-50 via-white to-slate-50 px-4">
+  <svg viewBox="0 0 240 110" className="h-28 w-full max-w-[220px]" aria-hidden="true">
+    <circle cx="72" cy="42" r="18" fill="#c7d2fe" />
+    <path d="M44 88c2-15 14-24 28-24s26 9 28 24" fill="#4f46e5" opacity="0.85" />
+    <circle cx="164" cy="44" r="16" fill="#a7f3d0" />
+    <path d="M138 88c2-14 13-22 26-22s24 8 26 22" fill="#0d9488" opacity="0.85" />
+    <path d="M104 42h32M114 33l-10 9 10 9M126 33l10 9-10 9" stroke="#334155" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+  </svg>
+</div>
                 <div className="p-3.5">
                   <div className="text-sm font-semibold text-slate-900">{t.careCheckinLabel}</div>
                   <p className="mt-0.5 text-xs text-slate-600">{t.careCheckinDesc}</p>
                 </div>
               </div>
               <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50">
-                <img
-                  src="/images/care-meds.jpg"
-                  alt={t.careMedsLabel}
-                  className="h-44 w-full object-cover"
-                />
+                <div className="flex h-36 items-center justify-center border-b border-emerald-100/80 bg-gradient-to-br from-emerald-50 via-white to-slate-50 px-4">
+  <svg viewBox="0 0 240 110" className="h-28 w-full max-w-[220px]" aria-hidden="true">
+    <rect x="52" y="28" width="64" height="54" rx="10" fill="#ffffff" stroke="#0d9488" strokeWidth="2.5" />
+    <path d="M84 43v24M72 55h24" stroke="#0d9488" strokeWidth="3" strokeLinecap="round" />
+    <rect x="134" y="34" width="54" height="20" rx="10" fill="#e0e7ff" stroke="#4f46e5" strokeWidth="2" />
+    <rect x="134" y="62" width="42" height="16" rx="8" fill="#d1fae5" stroke="#059669" strokeWidth="2" />
+  </svg>
+</div>
                 <div className="p-3.5">
                   <div className="text-sm font-semibold text-slate-900">{t.careMedsLabel}</div>
                   <p className="mt-0.5 text-xs text-slate-600">{t.careMedsDesc}</p>
