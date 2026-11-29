@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Form
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Form, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select, func
@@ -215,14 +215,19 @@ async def list_turns(session_id: int, db: AsyncSession = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.post("/audio/transcribe", response_model=TranscribeOut)
-async def transcribe_audio(file: UploadFile = File(...)):
+async def transcribe_audio(
+    file: UploadFile = File(...),
+    language: Optional[str] = Form(default=None),
+):
+    from app.audio.asr import DeterministicLocalASR
+
+    clean_lang = (language or "").strip() or None
     asr = get_asr_provider()
     audio_bytes = await file.read()
     try:
-        result: ASRResult = await asr.transcribe(audio_bytes)
-    except NotImplementedError:
-        # Cloud not configured -> deterministic fallback already handles it
-        result = await get_asr_provider().transcribe(audio_bytes)
+        result: ASRResult = await asr.transcribe(audio_bytes, language=clean_lang)
+    except (NotImplementedError, Exception):
+        result = await DeterministicLocalASR().transcribe(audio_bytes, language=clean_lang)
     return TranscribeOut(
         transcript=result.transcript,
         language=result.language,
@@ -230,7 +235,6 @@ async def transcribe_audio(file: UploadFile = File(...)):
         words=result.words,
         telemetry=result.telemetry,
     )
-
 
 @router.post("/audio/synthesize")
 async def synthesize_speech(text: str, language: str = "en"):
