@@ -406,18 +406,7 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Navbar
-        rightSlot={
-          <StatusPill
-            status={mode}
-            subtitle={
-              finalTranscript
-                ? finalTranscript.slice(0, 28) + (finalTranscript.length > 28 ? "…" : "")
-                : undefined
-            }
-          />
-        }
-      />
+      <Navbar />
 
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 pt-8 sm:px-6">
         <section className="glass-card p-5 sm:p-6">
