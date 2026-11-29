@@ -1,43 +1,23 @@
-services:
+﻿services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend
     ports:
       - "8000:8000"
-    env_file:
-      - .env
     environment:
-      - DATABASE_URL=sqlite+aiosqlite:////data/app.db
-    volumes:
-      - swarex_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DB_PATH=/tmp/swarexsethu.db
+    restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
     ports:
       - "3000:3000"
-    env_file:
-      - .env
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - PORT=3000
     depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-
-volumes:
-  swarex_data:
-    driver: local
-    driver_opts:
-      o: bind
-      device: /data
-      type: none
+      - backend
+    restart: unless-stopped

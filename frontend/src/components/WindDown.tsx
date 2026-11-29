@@ -1,150 +1,174 @@
-"use strict";
+﻿"use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
-import { Music2, Sun, Moon } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Music, Play, Square } from "lucide-react";
 
-interface Rag { key: string; name: string; bpm: number; }
-
-interface WindDownProps {
-  ragas: Rag[];
-  onToggle: () => void;
-  active: boolean;
+interface RagaItem {
+  key: string;
+  name: string;
+  bpm?: number;
+  freqs?: number[];
 }
 
-const NOTE_FREQS: Record<string, number> = {
-  C: 261.63, "C#": 277.18, D: 293.66, "D#": 311.13, E: 329.63,
-  F: 349.23, "F#": 369.99, G: 392.00, "G#": 415.30, A: 440.00,
-  "A#": 466.16, B: 493.88,
+const RAGA_FREQS: Record<string, number[]> = {
+  yaman: [130.81, 196.0, 261.63, 329.63],
+  bhairavi: [130.81, 196.0, 261.63, 311.13],
+  bihag: [130.81, 196.0, 261.63, 329.63],
 };
 
-const RAGA_INTERVALS: Record<string, number[]> = {
-  yaman: [0, 2, 4, 6, 7, 9, 11, 12],
-  bhairavi: [0, 1, 3, 5, 7, 8, 10, 12],
-  bihaq: [0, 2, 4, 6, 7, 9, 11, 12],
-  bihang: [0, 2, 4, 6, 7, 9, 11, 12],
-};
+function safeNum(val: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof val === "number" && Number.isFinite(val) ? val : fallback;
+  return Math.min(max, Math.max(min, n));
+}
 
-export function WindDown({ ragas, onToggle, active }: WindDownProps) {
-  const [selected, setSelected] = useState<string>(ragas[0]?.key || "yaman");
+export function WindDown({
+  ragas = [],
+  active,
+  onToggle,
+  selectedKey = "yaman",
+  onSelectRaga,
+}: {
+  ragas?: RagaItem[];
+  active: boolean;
+  onToggle: () => void;
+  selectedKey?: string;
+  onSelectRaga?: (key: string) => void;
+}) {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const oscillatorsRef = useRef<OscillatorNode[]>([]);
   const gainRef = useRef<GainNode | null>(null);
-  const rafRef = useRef<number>();
-  const [level, setLevel] = useState(0);
 
-  const start = useCallback(() => {
-    const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContext) return;
-    const ctx = new AudioContext();
+  useEffect(() => {
+    const AudioCtx =
+      typeof window !== "undefined"
+        ? window.AudioContext || (window as any).webkitAudioContext
+        : null;
+    if (!AudioCtx) return;
+
+    if (!active) {
+      if (gainRef.current && audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        try {
+          gainRef.current.gain.setTargetAtTime(0, audioCtxRef.current.currentTime, 0.08);
+        } catch {}
+      }
+      oscillatorsRef.current.forEach((osc) => {
+        try {
+          osc.stop();
+          osc.disconnect();
+        } catch {}
+      });
+      oscillatorsRef.current = [];
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        audioCtxRef.current.close().catch(() => {});
+      }
+      audioCtxRef.current = null;
+      gainRef.current = null;
+      return;
+    }
+
+    const ctx = new AudioCtx();
     audioCtxRef.current = ctx;
-    if (ctx.state === "suspended") ctx.resume();
 
     const master = ctx.createGain();
-    master.gain.value = active ? 0.45 : 0;
+    master.gain.value = safeNum(0.22, 0.2, 0, 1);
     master.connect(ctx.destination);
     gainRef.current = master;
 
-    const raga = ragas.find((r) => r.key === selected) || ragas[0];
-    const intervals = RAGA_INTERVALS[raga.key] || [0, 4, 7];
-    const tonic = 130.81; // C3 ~ tanpura Sa
-    const droneNotes = [intervals[0], intervals[4], intervals[7 % intervals.length]];
+    const currentRaga = ragas.find((r) => r.key === selectedKey) || ragas[0];
+    const rawFreqs =
+      (Array.isArray(currentRaga?.freqs) && currentRaga.freqs.length
+        ? currentRaga.freqs
+        : RAGA_FREQS[currentRaga?.key || selectedKey]) || RAGA_FREQS.yaman;
 
-    droneNotes.forEach((semi) => {
-      const freq = tonic * Math.pow(2, semi / 12);
+    const validFreqs = rawFreqs
+      .map((f) => safeNum(f, 220, 40, 4000))
+      .filter((f) => Number.isFinite(f));
+
+    const createdOscs: OscillatorNode[] = [];
+    validFreqs.forEach((freq, idx) => {
+      if (ctx.state === "closed") return;
       const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      osc.connect(master);
+      const toneGain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? "sine" : "triangle";
+      osc.frequency.value = safeNum(freq, 220, 40, 4000);
+      toneGain.gain.value = safeNum(0.18 / Math.max(1, validFreqs.length), 0.05, 0, 0.5);
+      osc.connect(toneGain);
+      toneGain.connect(master);
       osc.start();
-      oscillatorsRef.current.push(osc);
+      createdOscs.push(osc);
     });
 
-    // gentle flute-like melodic flourish
-    const fluteGain = ctx.createGain();
-    fluteGain.gain.value = 0.08;
-    fluteGain.connect(master);
-    let noteIdx = 0;
-    const playFlute = () => {
-      if (!audioCtxRef.current) return;
-      const f = tonic * Math.pow(2, intervals[noteIdx % intervals.length] / 12);
-      const o = ctx.createOscillator();
-      o.type = "triangle";
-      o.frequency.setValueAtTime(f, ctx.currentTime);
-      o.frequency.exponentialRampToValueAtTime(f * 1.02, ctx.currentTime + 0.3);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0, ctx.currentTime);
-      g.gain.linearRampToValueAtTime(0.06, ctx.currentTime + 0.05);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.2);
-      o.connect(g); g.connect(master);
-      o.start();
-      o.stop(ctx.currentTime + 1.5);
-      noteIdx++;
-      setTimeout(playFlute, 2600 / (raga.bpm / 60));
+    oscillatorsRef.current = createdOscs;
+
+    return () => {
+      createdOscs.forEach((osc) => {
+        try {
+          osc.stop();
+          osc.disconnect();
+        } catch {}
+      });
+      oscillatorsRef.current = [];
+      if (ctx.state !== "closed") {
+        ctx.close().catch(() => {});
+      }
+      if (audioCtxRef.current === ctx) {
+        audioCtxRef.current = null;
+        gainRef.current = null;
+      }
     };
-    setTimeout(playFlute, 1000);
+  }, [active, ragas, selectedKey]);
 
-    // visual level meter
-    const meter = () => {
-      setLevel(Math.sin(Date.now() / 300) * 0.3 + 0.5);
-      rafRef.current = requestAnimationFrame(meter);
-    };
-    rafRef.current = requestAnimationFrame(meter);
-  }, [active, selected, ragas]);
-
-  const stop = useCallback(() => {
-    oscillatorsRef.current.forEach((o) => { try { o.stop(); } catch { } });
-    oscillatorsRef.current = [];
-    if (gainRef.current) gainRef.current.gain.setTargetAtTime(0, 0, 0.1);
-    if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch { } }
-    audioCtxRef.current = null;
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    setLevel(0);
-  }, []);
-
-  useEffect(() => {
-    if (active) start(); else stop();
-    return () => stop();
-  }, [active, start, stop]);
+  const list = ragas.length
+    ? ragas
+    : [
+        { key: "yaman", name: "Raga Yaman" },
+        { key: "bhairavi", name: "Raga Bhairavi" },
+        { key: "bihag", name: "Raga Bihag" },
+      ];
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between mb-3">
+    <div className="glass-card space-y-3 p-5">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Music2 className="w-5 h-5 text-swar-600" />
-          <span className="text-sm font-semibold text-slate-800">Evening Wind-Down</span>
+          <Music className="h-4 w-4 text-indigo-600" />
+          <h3 className="text-base font-bold text-slate-900">Evening Wind-Down</h3>
         </div>
-        <button onClick={onToggle} className="secondary text-xs">
-          {active ? "Stop drone" : "Play raga drone"}
+        <button type="button" onClick={onToggle} className="secondary py-1.5 px-3 text-xs">
+          {active ? (
+            <>
+              <Square className="mr-1.5 h-3 w-3 text-red-600" /> Stop drone
+            </>
+          ) : (
+            <>
+              <Play className="mr-1.5 h-3 w-3 text-emerald-600" /> Play raga drone
+            </>
+          )}
         </button>
       </div>
 
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-xs text-slate-600">Raga:</span>
-        {ragas.map((r) => (
-          <button
-            key={r.key}
-            onClick={() => setSelected(r.key)}
-            className={`px-2 py-1 rounded text-xs border ${
-              selected === r.key ? "bg-swar-100 border-swar-600 text-swar-800 font-bold" : "border-slate-200 text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            {r.name}
-          </button>
-        ))}
+      <div className="flex flex-wrap gap-1.5">
+        {list.map((r) => {
+          const isSelected = (selectedKey || list[0]?.key) === r.key;
+          return (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => onSelectRaga?.(r.key)}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                isSelected
+                  ? "border-indigo-300 bg-indigo-50 text-indigo-900"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {r.name}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="flex items-center gap-2">
-        <span className="text-xs text-slate-600">Level:</span>
-        <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
-          <div className={`h-full bg-swar-500 transition-all duration-100`} style={{ width: `${Math.round(level * 100)}%` }} />
-        </div>
-        <span className="text-xs text-slate-600 w-10 text-right">{Math.round(level * 100)}%</span>
-      </div>
-
-      <p className="mt-3 text-[11px] caption">
-        Gentle {active ? "playing" : "ready"}: tanpura-style harmonic drone with
-        flute flourish. Auto-ducks when SwarExSethu speaks/listens.
+      <p className="text-xs leading-relaxed text-slate-500">
+        Gentle tanpura-style harmonic drone that automatically pauses when SwarExSethu speaks or listens.
       </p>
-    </section>
+    </div>
   );
 }
