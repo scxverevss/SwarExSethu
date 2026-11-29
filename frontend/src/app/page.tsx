@@ -9,11 +9,10 @@ import {
   Send,
   Activity,
   PhoneCall,
-  HeartHandshake,
-  Languages,
   ArrowUpRight,
   RefreshCw,
-  UserPlus,
+  Users,
+  Sparkles,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { VoiceOrb } from "@/components/VoiceOrb";
@@ -21,6 +20,8 @@ import { StatusPill } from "@/components/StatusPill";
 import { MedicationPills } from "@/components/MedicationPills";
 import { UrgentEscalationCard } from "@/components/UrgentEscalationCard";
 import { WindDown } from "@/components/WindDown";
+import { BottomLanguageBar } from "@/components/BottomLanguageBar";
+import { UI_COPY, UiLang } from "@/lib/i18n";
 import { api } from "@/lib/api";
 
 type Mode = "idle" | "listening" | "speaking" | "analyzing";
@@ -34,18 +35,6 @@ interface MedPill {
   checked: boolean;
 }
 
-const LANG_OPTIONS = [
-  { code: "hi", label: "Hindi / Hinglish" },
-  { code: "en", label: "English" },
-  { code: "te", label: "Telugu / Tenglish" },
-  { code: "kn", label: "Kannada / Kanglish" },
-  { code: "ta", label: "Tamil / Tanglish" },
-];
-
-const LANG_LABEL: Record<string, string> = Object.fromEntries(
-  LANG_OPTIONS.map((l) => [l.code, l.label])
-);
-
 const DEFAULT_RAGAS = [
   { key: "yaman", name: "Raga Yaman", bpm: 58 },
   { key: "bhairavi", name: "Raga Bhairavi", bpm: 52 },
@@ -53,9 +42,11 @@ const DEFAULT_RAGAS = [
 ];
 
 export default function Home() {
+  const [uiLang, setUiLang] = useState<UiLang>("en");
+  const t = UI_COPY[uiLang];
+
   const [profiles, setProfiles] = useState<any[]>([]);
   const [loadingProfiles, setLoadingProfiles] = useState(true);
-  const [backendStatus, setBackendStatus] = useState<"checking" | "online" | "offline">("checking");
   const [selectedProfileId, setSelectedProfileId] = useState<number | null>(null);
   const [profile, setProfile] = useState<any>(null);
   const [session, setSession] = useState<any>(null);
@@ -74,19 +65,12 @@ export default function Home() {
     instruction: string;
     emergencyContact: string;
   } | null>(null);
-  const [language, setLanguage] = useState("hi");
+  const [voiceLang, setVoiceLang] = useState("en");
   const [summary, setSummary] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [error, setError] = useState("");
   const [ragas, setRagas] = useState<any[]>(DEFAULT_RAGAS);
   const [windDownActive, setWindDownActive] = useState(false);
-
-  const [quickName, setQuickName] = useState("");
-  const [quickAge, setQuickAge] = useState(70);
-  const [quickLang, setQuickLang] = useState("hi");
-  const [quickConditions, setQuickConditions] = useState("");
-  const [quickContact, setQuickContact] = useState("112");
-  const [creatingProfile, setCreatingProfile] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -97,20 +81,23 @@ export default function Home() {
 
   const loadProfiles = useCallback(async () => {
     setLoadingProfiles(true);
-    setBackendStatus("checking");
     try {
       const ps = await api.listProfiles();
       const list = Array.isArray(ps) ? ps : [];
       setProfiles(list);
-      setBackendStatus("online");
       setError("");
-      if (list.length && !selectedProfileId) {
+      const savedId =
+        typeof window !== "undefined"
+          ? Number(localStorage.getItem("swar_active_profile_id") || 0)
+          : 0;
+      if (savedId && list.some((p) => p.id === savedId)) {
+        setSelectedProfileId(savedId);
+      } else if (list.length && !selectedProfileId) {
         setSelectedProfileId(list[0].id);
       }
     } catch (e: any) {
       setProfiles([]);
-      setBackendStatus("offline");
-      setError(e?.message || "Unable to reach backend API.");
+      setError(e?.message || "Unable to load profiles right now.");
     } finally {
       setLoadingProfiles(false);
     }
@@ -128,10 +115,14 @@ export default function Home() {
 
   const selectProfile = useCallback(
     (id: number) => {
-      setSelectedProfileId(id || null);
-      const p = profiles.find((x) => x.id === id) || null;
+      const cleanId = id || null;
+      setSelectedProfileId(cleanId);
+      if (typeof window !== "undefined" && cleanId) {
+        localStorage.setItem("swar_active_profile_id", String(cleanId));
+      }
+      const p = profiles.find((x) => x.id === cleanId) || null;
       setProfile(p);
-      setLanguage(p?.preferred_language || "en");
+      setVoiceLang(p?.preferred_language || "en");
       setSession(null);
       setTurns([]);
       setAssistantText("");
@@ -147,35 +138,9 @@ export default function Home() {
     if (selectedProfileId) {
       const p = profiles.find((x) => x.id === selectedProfileId) || null;
       setProfile(p);
-      setLanguage(p?.preferred_language || "en");
+      setVoiceLang(p?.preferred_language || "en");
     }
   }, [selectedProfileId, profiles]);
-
-  const handleQuickCreateProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickName.trim()) return;
-    setCreatingProfile(true);
-    setError("");
-    try {
-      const created = await api.createProfile({
-        elder_name: quickName.trim(),
-        age: Number(quickAge) || 70,
-        preferred_language: quickLang,
-        baseline_conditions: quickConditions.trim(),
-        emergency_contact: quickContact.trim() || "112",
-      });
-      setProfiles((prev) => [created, ...prev]);
-      setSelectedProfileId(created.id);
-      setProfile(created);
-      setLanguage(created.preferred_language || quickLang);
-      setQuickName("");
-      setQuickConditions("");
-    } catch (err: any) {
-      setError(err?.message || "Could not create elder profile.");
-    } finally {
-      setCreatingProfile(false);
-    }
-  };
 
   const browserSpeak = useCallback((text: string, lang: string) => {
     if (!("speechSynthesis" in window)) {
@@ -225,7 +190,7 @@ export default function Home() {
       setSession(started);
       setTurns([]);
       setAssistantText(started.reply_text);
-      setLanguage(started.language || language);
+      setVoiceLang(started.language || voiceLang);
       setMeds(
         (started.medications_to_confirm || []).map((m: any) => ({
           id: m.id,
@@ -236,13 +201,13 @@ export default function Home() {
           checked: false,
         }))
       );
-      await speakText(started.reply_text, started.language || language);
+      await speakText(started.reply_text, started.language || voiceLang);
       setMode("idle");
     } catch (e: any) {
-      setError(e?.message || "Failed to start session");
+      setError(e?.message || "Could not start check-in");
       setMode("idle");
     }
-  }, [selectedProfileId, language, speakText]);
+  }, [selectedProfileId, voiceLang, speakText]);
 
   const toggleMed = useCallback((id: number, taken: boolean) => {
     setMeds((prev) => prev.map((m) => (m.id === id ? { ...m, checked: taken } : m)));
@@ -261,7 +226,7 @@ export default function Home() {
       const clean = text.trim();
       if (!clean) return;
       if (!session?.id) {
-        setError("Start a Check-In session first so SwarExSethu can log and respond.");
+        setError("Tap Start Check-In first so your message is recorded.");
         setMode("idle");
         return;
       }
@@ -274,11 +239,11 @@ export default function Home() {
           text: clean,
           asr_confidence: confidence ?? 0.96,
           snr_db: snr || 28,
-          language: lang || language,
+          language: lang || voiceLang,
           input_source: inputSource,
         });
         setAssistantText(out.reply_text);
-        setLanguage(out.language || language);
+        setVoiceLang(out.language || voiceLang);
         setSummary(out.summary || "");
         if (out.escalation) {
           setEscalation({
@@ -291,13 +256,13 @@ export default function Home() {
         try {
           setTurns(await api.listTurns(session.id));
         } catch {}
-        await speakText(out.reply_text, out.language || language);
+        await speakText(out.reply_text, out.language || voiceLang);
       } catch (e: any) {
-        setError(e?.message || "Failed to process message");
+        setError(e?.message || "Could not send message");
         setMode("idle");
       }
     },
-    [session, language, snr, profile, inputSource, speakText]
+    [session, voiceLang, snr, profile, inputSource, speakText]
   );
 
   const handleTranscribe = useCallback(
@@ -307,7 +272,7 @@ export default function Home() {
         const asr = await api.transcribeAudio(blob);
         const transcript = (asr.transcript || "").trim();
         if (transcript) {
-          await sendMessage(transcript, asr.confidence, asr.language || language);
+          await sendMessage(transcript, asr.confidence, asr.language || voiceLang);
         } else {
           setMode("idle");
         }
@@ -315,7 +280,7 @@ export default function Home() {
         setMode("idle");
       }
     },
-    [sendMessage, language]
+    [sendMessage, voiceLang]
   );
 
   const stopRecording = useCallback(() => {
@@ -386,13 +351,16 @@ export default function Home() {
     }
   }, [handleTranscribe, windDownActive]);
 
-  const handleMicToggle = useCallback(() => {
+  const handleMicToggle = useCallback(async () => {
+    if (!session && selectedProfileId) {
+      await startSession();
+    }
     if (isRecording) {
       stopRecording();
       return;
     }
     startRecording();
-  }, [isRecording, startRecording, stopRecording]);
+  }, [session, selectedProfileId, startSession, isRecording, startRecording, stopRecording]);
 
   useEffect(() => {
     if (!isRecording) return;
@@ -402,16 +370,16 @@ export default function Home() {
     const rec = new SpeechRecognition();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = language === "en" ? "en-IN" : `${language}-IN`;
+    rec.lang = voiceLang === "en" ? "en-IN" : `${voiceLang}-IN`;
     recognitionRef.current = rec;
     rec.onresult = (e: any) => {
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
+        const chunk = e.results[i][0].transcript;
         if (e.results[i].isFinal) {
-          setElderTranscript((p) => (p ? `${p} ${t.trim()}` : t.trim()));
+          setElderTranscript((p) => (p ? `${p} ${chunk.trim()}` : chunk.trim()));
         } else {
-          interim += t;
+          interim += chunk;
         }
       }
       if (interim) {
@@ -434,10 +402,10 @@ export default function Home() {
       } catch {}
       recognitionRef.current = null;
     };
-  }, [isRecording, language]);
+  }, [isRecording, voiceLang]);
 
   return (
-    <div className="min-h-screen pb-16">
+    <div className="flex min-h-screen flex-col">
       <Navbar
         rightSlot={
           <StatusPill
@@ -451,509 +419,350 @@ export default function Home() {
         }
       />
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 pt-8 sm:px-6">
         <section className="glass-card p-5 sm:p-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-swar-50 text-swar-700 border border-swar-200 text-xs font-semibold mb-2">
-                <HeartHandshake className="w-3.5 h-3.5" /> Voice-First Preventive Care for Indian Elders
+              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+                <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                {t.badge}
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-                Daily Wellness &amp; Medication Check-In
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                {t.title}
               </h1>
-              <p className="text-sm text-slate-600 mt-1">
-                Speak naturally in Hindi, Telugu, Kannada, Tamil, or English — with instant red-flag triage and caregiver sync.
-              </p>
+              <p className="mt-1 text-sm text-slate-600">{t.subtitle}</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 bg-slate-50/90 p-3 rounded-2xl border border-slate-200/80">
-              <div className="min-w-[210px]">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-1">
-                  Active Elder Profile
+            <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/90 p-3">
+              <div className="min-w-[200px]">
+                <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {t.elderProfile}
                 </span>
                 <select
                   value={selectedProfileId ?? ""}
                   onChange={(e) => selectProfile(Number(e.target.value))}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-medium text-slate-800"
+                  className="w-full"
                 >
                   <option value="">
-                    {loadingProfiles
-                      ? "Connecting to API…"
-                      : profiles.length
-                        ? "Select elder profile"
-                        : "No profiles yet"}
+                    {loadingProfiles ? "…" : profiles.length ? t.selectProfile : t.noProfile}
                   </option>
                   {profiles.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.elder_name} ({p.age}y) · {LANG_LABEL[p.preferred_language] || p.preferred_language}
+                      {p.elder_name} ({p.age}y)
                     </option>
                   ))}
                 </select>
               </div>
+
+              <Link href="/profile" className="secondary h-[38px] whitespace-nowrap text-xs sm:text-sm">
+                <Users className="mr-1.5 h-3.5 w-3.5 text-indigo-600" /> {t.profilesBtn}
+              </Link>
 
               <button
                 type="button"
                 onClick={loadProfiles}
                 disabled={loadingProfiles}
-                className="secondary text-xs sm:text-sm h-[38px] whitespace-nowrap inline-flex items-center"
+                className="secondary h-[38px] whitespace-nowrap text-xs sm:text-sm"
               >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 mr-1.5 shrink-0 text-swar-600 ${
-                    loadingProfiles ? "animate-spin" : ""
-                  }`}
-                />
-                Sync API
+                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 text-slate-600 ${loadingProfiles ? "animate-spin" : ""}`} />
+                {t.refreshBtn}
               </button>
             </div>
           </div>
 
           {error && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs sm:text-sm text-red-700">
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-700">
               <span>{error}</span>
-              <button type="button" onClick={() => setError("")} className="font-semibold underline shrink-0">
-                Dismiss
+              <button type="button" onClick={() => setError("")} className="shrink-0 font-semibold underline">
+                Close
               </button>
             </div>
           )}
         </section>
 
-        {!selectedProfileId || !profile ? (
-          <section className="glass-card p-6 sm:p-8 max-w-2xl mx-auto">
-            <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-swar-50 text-swar-700 border border-swar-200 flex items-center justify-center shrink-0">
-                  <UserPlus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900">
-                    {loadingProfiles
-                      ? "Loading Elder Profiles…"
-                      : profiles.length
-                        ? "Select an Elder Profile"
-                        : "Add Elder Profile to Start Check-In"}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500">
-                    {backendStatus === "online"
-                      ? "Connected to SwarExSethu backend API."
-                      : "Check backend connection or add an elder profile below."}
-                  </p>
-                </div>
-              </div>
-              <span
-                className={`px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${
-                  backendStatus === "online"
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-slate-100 text-slate-600 border border-slate-200"
-                }`}
-              >
-                {backendStatus === "online" ? "API Live" : "Syncing"}
-              </span>
+        <section className="glass-card p-6 sm:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">{t.voiceAgentTitle}</h2>
+              <p className="mt-0.5 text-sm text-slate-600">{t.voiceAgentSubtitle}</p>
             </div>
 
-            <form onSubmit={handleQuickCreateProfile} className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label>Elder name</label>
-                <input
-                  value={quickName}
-                  onChange={(e) => setQuickName(e.target.value)}
-                  placeholder="e.g. Amma"
-                  className="w-full"
-                  required
-                />
-              </div>
-              <div>
-                <label>Age</label>
-                <input
-                  type="number"
-                  value={quickAge}
-                  onChange={(e) => setQuickAge(Number(e.target.value) || 70)}
-                  className="w-full"
-                />
-              </div>
-              <div>
-                <label>Preferred language</label>
-                <select
-                  value={quickLang}
-                  onChange={(e) => setQuickLang(e.target.value)}
-                  className="w-full"
-                >
-                  {LANG_OPTIONS.map((o) => (
-                    <option key={o.code} value={o.code}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label>Emergency contact</label>
-                <input
-                  value={quickContact}
-                  onChange={(e) => setQuickContact(e.target.value)}
-                  placeholder="112"
-                  className="w-full"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label>Baseline conditions</label>
-                <input
-                  value={quickConditions}
-                  onChange={(e) => setQuickConditions(e.target.value)}
-                  placeholder="e.g. Hypertension, Type 2 Diabetes"
-                  className="w-full"
-                />
-              </div>
-              <div className="sm:col-span-2 pt-2 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link href="/settings" className="secondary text-xs sm:text-sm whitespace-nowrap inline-flex items-center">
-                    Profiles &amp; Meds <ArrowUpRight className="w-3.5 h-3.5 ml-1 shrink-0" />
-                  </Link>
-                  <Link href="/caregiver" className="secondary text-xs sm:text-sm whitespace-nowrap inline-flex items-center">
-                    Caregiver Bridge <ArrowUpRight className="w-3.5 h-3.5 ml-1 shrink-0" />
-                  </Link>
-                </div>
+            {profile ? (
+              <div className="flex items-center gap-2.5">
+                <span className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                  {profile.elder_name} · {profile.age}y
+                </span>
                 <button
-                  type="submit"
-                  disabled={creatingProfile || !quickName.trim()}
-                  className="primary whitespace-nowrap inline-flex items-center"
+                  type="button"
+                  onClick={startSession}
+                  disabled={!!session || escalation?.active || mode === "analyzing"}
+                  className="primary"
                 >
-                  {creatingProfile ? "Adding…" : "Add & Open Check-In"}
+                  {session ? t.activeSession : t.startCheckIn}
                 </button>
               </div>
-            </form>
-          </section>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <section className="lg:col-span-8 glass-card p-6 sm:p-8 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-100">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-swar-500 to-indigo-600 text-white font-bold text-lg flex items-center justify-center shadow-md">
-                    {profile.elder_name?.[0]?.toUpperCase() || "E"}
+            ) : (
+              <Link href="/profile" className="primary whitespace-nowrap">
+                {t.openProfiles} <ArrowUpRight className="ml-1 h-4 w-4" />
+              </Link>
+            )}
+          </div>
+
+          {escalation?.active ? (
+            <div className="mt-6">
+              <UrgentEscalationCard
+                instruction={escalation.instruction}
+                emergencyContact={profile?.emergency_contact || "112"}
+                onCallEmergency={() => {
+                  const num = escalation.emergencyContact || profile?.emergency_contact || "112";
+                  location.href = `tel:${num}`;
+                }}
+                onAcknowledge={acknowledgeEscalation}
+              />
+            </div>
+          ) : (
+            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+              <div className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-slate-50/80 p-6 lg:col-span-5">
+                <VoiceOrb
+                  mode={mode}
+                  amplitude={volume}
+                  label={
+                    mode === "idle"
+                      ? profile
+                        ? t.tapToSpeak
+                        : t.startToBegin
+                      : mode
+                  }
+                  onMicToggle={handleMicToggle}
+                  micOn={isRecording}
+                />
+
+                <div className="mt-5 flex w-full max-w-xs items-center gap-3 text-xs text-slate-500">
+                  <span>Voice</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-75"
+                      style={{ width: `${Math.round(volume * 100)}%` }}
+                    />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-xl font-bold text-slate-900">{profile.elder_name}</h2>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
-                        {profile.age} yrs
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
-                      <span className="inline-flex items-center gap-1 text-swar-700 font-medium">
-                        <Languages className="w-3.5 h-3.5" />
-                        {LANG_LABEL[language] || language}
-                      </span>
-                      {profile.baseline_conditions && (
-                        <>
-                          <span>·</span>
-                          <span>{profile.baseline_conditions}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                  <span className="font-mono text-[11px]">{Math.round(snr)} dB</span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {session && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSession(null);
-                        setTurns([]);
-                        setAssistantText("");
-                        setElderTranscript("");
-                        setFinalTranscript("");
-                        setSummary("");
-                        setEscalation(null);
-                      }}
-                      className="secondary text-xs"
-                    >
-                      New Session
-                    </button>
-                  )}
+                <div className="mt-4 inline-flex items-center rounded-xl border border-slate-200 bg-white p-1">
                   <button
                     type="button"
-                    onClick={startSession}
-                    disabled={!!session || escalation?.active || mode === "analyzing"}
-                    className="primary"
+                    onClick={() => setInputSource("wispr_flow")}
+                    className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                      inputSource === "wispr_flow"
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
                   >
-                    {session ? "Session Live" : "Start Check-In"}
+                    Wispr Flow
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInputSource("mic_whisper")}
+                    className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                      inputSource === "mic_whisper"
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Microphone
                   </button>
                 </div>
               </div>
 
-              {escalation?.active ? (
-                <UrgentEscalationCard
-                  instruction={escalation.instruction}
-                  emergencyContact={profile.emergency_contact || "112"}
-                  onCallEmergency={() => {
-                    if (escalation.emergencyContact) {
-                      location.href = `tel:${escalation.emergencyContact}`;
-                    }
+              <div className="space-y-4 lg:col-span-7">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
+                  <div className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {t.elderSpoke}
+                  </div>
+                  <div className="elder-text">
+                    {elderTranscript || finalTranscript || t.waitingVoice}
+                  </div>
+                </div>
+
+                {assistantText && (
+                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50/55 p-4 sm:p-5">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                        {t.companionReply}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => speakText(assistantText, voiceLang)}
+                        className="secondary py-1 px-2.5 text-xs"
+                      >
+                        <Volume2 className="mr-1 h-3.5 w-3.5 text-indigo-600" /> {t.replay}
+                      </button>
+                    </div>
+                    <div className="elder-text">{assistantText}</div>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!draftUtterance.trim()) return;
+                    const text = draftUtterance;
+                    setDraftUtterance("");
+                    sendMessage(text, 0.98, voiceLang);
                   }}
-                  onAcknowledge={acknowledgeEscalation}
-                />
-              ) : (
-                <>
-                  <div className="rounded-2xl bg-gradient-to-b from-slate-50/90 to-white border border-slate-200/70 p-6 flex flex-col items-center">
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4">
-                      {LANG_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.code}
-                          type="button"
-                          onClick={() => setLanguage(opt.code)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
-                            language === opt.code
-                              ? "bg-swar-600 text-white border-swar-600 shadow-sm"
-                              : "bg-white text-slate-600 border-slate-200 hover:border-swar-400"
-                          }`}
-                        >
-                          {opt.label.split(" / ")[0]}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/70 mb-5">
-                      <button
-                        type="button"
-                        onClick={() => setInputSource("wispr_flow")}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                          inputSource === "wispr_flow"
-                            ? "bg-white text-swar-800 shadow-sm"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        Wispr Flow Dictation
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setInputSource("mic_whisper")}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                          inputSource === "mic_whisper"
-                            ? "bg-white text-swar-800 shadow-sm"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        Built-in Mic ASR
-                      </button>
-                    </div>
-
-                    <VoiceOrb
-                      mode={mode}
-                      amplitude={volume}
-                      label={
-                        mode === "idle"
-                          ? session
-                            ? "Tap mic to speak"
-                            : "Start check-in to begin"
-                          : mode
-                      }
-                      onMicToggle={handleMicToggle}
-                      micOn={isRecording}
-                    />
-
-                    <div className="mt-5 w-full max-w-xs flex items-center gap-3 text-xs text-slate-500">
-                      <span>Level</span>
-                      <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-swar-500 to-emerald-500 transition-all duration-75"
-                          style={{ width: `${Math.round(volume * 100)}%` }}
-                        />
-                      </div>
-                      <span className="font-mono text-[11px]">SNR {Math.round(snr)} dB</span>
-                    </div>
-
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!draftUtterance.trim()) return;
-                        const text = draftUtterance;
-                        setDraftUtterance("");
-                        sendMessage(text, 0.98, language);
-                      }}
-                      className="mt-5 w-full flex flex-col sm:flex-row gap-2"
-                    >
-                      <input
-                        value={draftUtterance}
-                        onChange={(e) => setDraftUtterance(e.target.value)}
-                        placeholder={
-                          inputSource === "wispr_flow"
-                            ? "Dictate with Wispr Flow here or enter spoken check-in text…"
-                            : "Type or paste elder spoken response here…"
-                        }
-                        className="flex-1 bg-white"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!draftUtterance.trim() || mode === "analyzing"}
-                        className="primary text-xs sm:text-sm shrink-0 inline-flex items-center"
-                      >
-                        <Send className="w-3.5 h-3.5 mr-1.5" /> Send Turn
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4">
-                    <div className="rounded-2xl bg-slate-50 p-4 sm:p-5 border border-slate-200/70">
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Elder Utterance
-                        </span>
-                        <span className="text-xs font-medium text-swar-700">
-                          {LANG_LABEL[language] || language}
-                        </span>
-                      </div>
-                      <div className="elder-text text-slate-900">
-                        {elderTranscript || finalTranscript || "Waiting for elder voice input…"}
-                      </div>
-                      {mode === "listening" && (
-                        <p className="mt-2 text-xs font-medium text-emerald-600">
-                          Listening… speak clearly now.
-                        </p>
-                      )}
-                    </div>
-
-                    {assistantText && (
-                      <div className="rounded-2xl bg-gradient-to-br from-swar-50 to-indigo-50/60 p-4 sm:p-5 border border-swar-200/80 shadow-sm">
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-xs font-bold uppercase tracking-wider text-swar-800">
-                            SwarExSethu Companion
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => speakText(assistantText, language)}
-                            className="secondary text-xs py-1 px-2.5 inline-flex items-center"
-                            title="Repeat aloud"
-                          >
-                            <Volume2 className="w-3.5 h-3.5 mr-1 text-swar-600" /> Replay Voice
-                          </button>
-                        </div>
-                        <div className="elder-text text-slate-900">{assistantText}</div>
-                      </div>
-                    )}
-                  </div>
-
-                  {meds.length > 0 && (
-                    <div className="pt-2">
-                      <div className="flex items-center justify-between mb-2.5">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Medicines Due Now (Voice or Tap)
-                        </span>
-                        <span className="text-xs text-slate-500">
-                          {meds.filter((m) => m.checked).length}/{meds.length} confirmed
-                        </span>
-                      </div>
-                      <MedicationPills meds={meds} onToggle={toggleMed} />
-                    </div>
-                  )}
-
-                  {summary && (
-                    <div className="rounded-2xl bg-blue-50/90 p-4 border border-blue-200/80">
-                      <div className="text-xs font-bold uppercase tracking-wider text-blue-800 mb-1">
-                        Clinical Check-In Summary
-                      </div>
-                      <div className="text-sm text-slate-800 leading-relaxed">{summary}</div>
-                    </div>
-                  )}
-                </>
-              )}
-            </section>
-
-            <aside className="lg:col-span-4 space-y-6">
-              <div className="glass-card p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Activity className="w-5 h-5 text-swar-600" />
-                    <h3 className="text-base font-bold text-slate-900">Safety &amp; System Status</h3>
-                  </div>
-                  <Link
-                    href="/caregiver"
-                    className="text-xs font-semibold text-swar-700 hover:underline inline-flex items-center"
+                  className="flex flex-col gap-2 sm:flex-row"
+                >
+                  <input
+                    value={draftUtterance}
+                    onChange={(e) => setDraftUtterance(e.target.value)}
+                    placeholder="Type or dictate with Wispr Flow…"
+                    className="flex-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!draftUtterance.trim() || mode === "analyzing"}
+                    className="primary shrink-0 text-xs sm:text-sm"
                   >
-                    Dashboard <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
-                  </Link>
-                </div>
+                    <Send className="mr-1.5 h-3.5 w-3.5" /> Send
+                  </button>
+                </form>
 
-                <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/70 space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Backend API</span>
-                    <span
-                      className={`font-semibold ${
-                        backendStatus === "online"
-                          ? "text-emerald-700"
-                          : backendStatus === "offline"
-                            ? "text-red-600"
-                            : "text-amber-700"
-                      }`}
-                    >
-                      {backendStatus === "online"
-                        ? "Connected"
-                        : backendStatus === "offline"
-                          ? "Offline / CORS Blocked"
-                          : "Checking…"}
-                    </span>
+                {meds.length > 0 && (
+                  <div className="pt-1">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        {t.medCheckOff}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {meds.filter((m) => m.checked).length}/{meds.length}
+                      </span>
+                    </div>
+                    <MedicationPills meds={meds} onToggle={toggleMed} />
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Session Turns</span>
-                    <span className="font-semibold text-slate-800">{turns.length} logged</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Emergency Line</span>
-                    <a
-                      href={`tel:${profile.emergency_contact || "112"}`}
-                      className="font-semibold text-red-600 inline-flex items-center gap-1 hover:underline"
-                    >
-                      <PhoneCall className="w-3 h-3" /> {profile.emergency_contact || "112"}
-                    </a>
-                  </div>
-                </div>
+                )}
 
-                <div className="pt-1">
-                  <p className="text-xs text-slate-500 mb-2">Live session triggers:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      disabled={!session || mode === "analyzing"}
-                      onClick={() =>
-                        sendMessage("I took my morning BP tablet and slept well.", 0.98, "en")
-                      }
-                      className="text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50"
-                    >
-                      Routine Check-In
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!session || mode === "analyzing"}
-                      onClick={() =>
-                        sendMessage(
-                          "I am having severe chest pain and feeling very dizzy right now.",
-                          0.98,
-                          "en"
-                        )
-                      }
-                      className="text-[11px] px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 disabled:opacity-50 inline-flex items-center gap-1"
-                    >
-                      <ShieldAlert className="w-3 h-3" /> Red-Flag Triage
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!assistantText}
-                      onClick={() => speakText(assistantText, language)}
-                      className="text-[11px] px-2.5 py-1.5 rounded-lg bg-swar-50 text-swar-800 border border-swar-200 hover:bg-swar-100 disabled:opacity-50 inline-flex items-center gap-1"
-                    >
-                      <Mic className="w-3 h-3" /> Speak Reply
-                    </button>
+                {summary && (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                    <div className="mb-1 text-xs font-bold uppercase tracking-wider text-emerald-900">
+                      {t.summaryTitle}
+                    </div>
+                    <div className="text-sm leading-relaxed text-slate-800">{summary}</div>
                   </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          <section className="glass-card space-y-4 p-5 sm:p-6 lg:col-span-8">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">{t.careSummaryTitle}</h2>
+              <p className="mt-0.5 text-sm text-slate-600">{t.careOverview}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50">
+                <img
+                  src="/images/care-checkin.jpg"
+                  alt={t.careCheckinLabel}
+                  className="h-44 w-full object-cover"
+                />
+                <div className="p-3.5">
+                  <div className="text-sm font-semibold text-slate-900">{t.careCheckinLabel}</div>
+                  <p className="mt-0.5 text-xs text-slate-600">{t.careCheckinDesc}</p>
+                </div>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50">
+                <img
+                  src="/images/care-meds.jpg"
+                  alt={t.careMedsLabel}
+                  className="h-44 w-full object-cover"
+                />
+                <div className="p-3.5">
+                  <div className="text-sm font-semibold text-slate-900">{t.careMedsLabel}</div>
+                  <p className="mt-0.5 text-xs text-slate-600">{t.careMedsDesc}</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <aside className="space-y-6 lg:col-span-4">
+            <div className="glass-card space-y-4 p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Activity className="h-5 w-5 text-indigo-600" />
+                  <h3 className="text-base font-bold text-slate-900">{t.safetyTitle}</h3>
+                </div>
+                <Link
+                  href="/caregiver"
+                  className="inline-flex items-center text-xs font-semibold text-indigo-700 hover:underline"
+                >
+                  Caregiver <ArrowUpRight className="ml-0.5 h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Turns</span>
+                  <span className="font-semibold text-slate-800">{turns.length}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{t.emergencyLine}</span>
+                  <a
+                    href={`tel:${profile?.emergency_contact || "112"}`}
+                    className="inline-flex items-center gap-1 font-semibold text-red-600 hover:underline"
+                  >
+                    <PhoneCall className="h-3 w-3" /> {profile?.emergency_contact || "112"}
+                  </a>
                 </div>
               </div>
 
-              <WindDown
-                ragas={ragas}
-                active={windDownActive}
-                onToggle={() => setWindDownActive((v) => !v)}
-              />
-            </aside>
-          </div>
-        )}
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={!session || mode === "analyzing"}
+                  onClick={() =>
+                    sendMessage("I took my morning medicine and slept well.", 0.98, "en")
+                  }
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  {t.routineBtn}
+                </button>
+                <button
+                  type="button"
+                  disabled={!session || mode === "analyzing"}
+                  onClick={() =>
+                    sendMessage(
+                      "I am having severe chest pain and feeling very dizzy right now.",
+                      0.98,
+                      "en"
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                >
+                  <ShieldAlert className="h-3 w-3" /> {t.urgentBtn}
+                </button>
+                <button
+                  type="button"
+                  disabled={!assistantText}
+                  onClick={() => speakText(assistantText, voiceLang)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  <Mic className="h-3 w-3" /> {t.speakReplyBtn}
+                </button>
+              </div>
+            </div>
+
+            <WindDown
+              ragas={ragas}
+              active={windDownActive}
+              onToggle={() => setWindDownActive((v) => !v)}
+            />
+          </aside>
+        </div>
       </main>
+
+      <BottomLanguageBar lang={uiLang} onChange={setUiLang} label={t.bottomLangHint} />
     </div>
   );
 }
