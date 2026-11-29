@@ -1,107 +1,49 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  html {
-    scroll-behavior: smooth;
-  }
+  html,
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
-    font-family: Inter, system-ui, sans-serif;
+    background-color: #f4f6f9;
     background-image:
-      radial-gradient(at 0% 0%, rgba(253, 242, 248, 0.9) 0px, transparent 50%),
-      radial-gradient(at 100% 0%, rgba(238, 242, 255, 0.85) 0px, transparent 50%),
-      radial-gradient(at 50% 100%, rgba(248, 250, 252, 1) 0px, transparent 60%);
-    background-attachment: fixed;
-  }
-  .elder-text {
-    @apply text-lg lg:text-xl font-medium leading-relaxed;
-  }
-  h1, h2, h3, .elder-heading {
-    @apply text-2xl lg:text-3xl font-semibold tracking-tight;
-  }
-}
-
-@layer components {
-  .glass-card {
-    @apply rounded-3xl border border-slate-200/80 bg-white/90 backdrop-blur-sm shadow-[0_8px_30px_rgb(15,23,42,0.04)];
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(79, 70, 229, 0.10), transparent 65%),
+      radial-gradient(ellipse 55% 40% at 92% 18%, rgba(16, 185, 129, 0.07), transparent 60%),
+      radial-gradient(#cbd5e1 0.85px, transparent 0.85px);
+    background-size: 100% 100%, 100% 100%, 24px 24px;
+    background-position: 0 0, 0 0, 0 0;
+    color: #0f172a;
+    min-height: 100vh;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
-  .voice-orb {
-    @apply relative rounded-full border-4 border-swar-200 bg-white shadow-xl transition-transform duration-300;
-  }
-  .voice-orb-ring {
-    @apply absolute inset-0 rounded-full border-4 border-swar-400/60;
-    animation: orb-pulse 3s ease-in-out infinite;
-  }
-  .voice-orb-core {
-    @apply absolute inset-1/3 rounded-full bg-swar-500/90 shadow-[0_0_24px_rgba(232,121,249,0.6)];
-    animation: orb-breathe 4s ease-in-out infinite;
-  }
-  .voice-orb-listening .voice-orb-ring {
-    border-color: #22c55e;
-    animation: orb-pulse 1.2s linear infinite;
-  }
-  .voice-orb-speaking .voice-orb-core {
-    background: #22c55e;
-    box-shadow: 0 0 32px rgba(34, 197, 94, 0.8);
-  }
-  .voice-orb-analyzing .voice-orb-ring {
-    border-color: #3b82f6;
-    animation: orb-pulse 0.8s linear infinite;
-  }
-  .voice-orb-idle .voice-orb-core {
-    background: #cbd5e1;
-    box-shadow: none;
-  }
-
-  .status-pill {
-    @apply inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm;
-  }
-  .status-listening { @apply bg-green-50 border-green-200 text-green-800; }
-  .status-analyzing { @apply bg-blue-50 border-blue-200 text-blue-800; }
-  .status-speaking { @apply bg-emerald-50 border-emerald-200 text-emerald-800; }
-  .status-clarifying { @apply bg-amber-50 border-amber-200 text-amber-800; }
-  .status-idle { @apply bg-white border-slate-200 text-slate-600; }
-
-  .med-pill {
-    @apply flex items-center gap-3 px-4 py-3 rounded-2xl border bg-white text-sm font-medium shadow-sm transition-all hover:shadow-md;
-  }
-  .med-pill.checked { @apply bg-green-50/90 border-green-300; }
-  .med-pill.unchecked { @apply bg-white border-slate-200 hover:border-swar-400; }
-
-  .urgent-card {
-    @apply border-2 border-red-600 bg-red-50 rounded-2xl p-6 shadow-[0_0_40px_rgba(220,38,38,0.15)];
-  }
-
-  .caption {
-    @apply text-sm text-slate-500 italic;
-  }
-
-  input, select, textarea {
-    @apply border border-slate-300 rounded-xl px-3.5 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-swar-500 focus:border-transparent transition;
-  }
   label {
-    @apply text-sm font-medium text-slate-700 block mb-1;
+    @apply block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5;
   }
-  button.secondary {
-    @apply inline-flex items-center justify-center px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-50 hover:border-slate-400 transition disabled:opacity-50;
-  }
-  button.primary {
-    @apply inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-swar-600 to-swar-700 text-white font-semibold shadow-md shadow-swar-600/20 hover:from-swar-700 hover:to-swar-800 focus:outline-none focus:ring-2 focus:ring-swar-500 focus:ring-offset-2 transition disabled:opacity-50;
+
+  input,
+  select,
+  textarea {
+    @apply rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-2xs transition focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/15;
   }
 }
 
-@keyframes orb-pulse {
-  0%, 100% { transform: scale(1); opacity: 0.6; }
-  50% { transform: scale(1.06); opacity: 0.9; }
-}
-@keyframes orb-breathe {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(0.95); opacity: 0.85; }
+.glass-card {
+  @apply rounded-2xl border border-slate-200/90 bg-white/95 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] backdrop-blur-md;
 }
 
-@layer utilities {
-  .text-balance { text-wrap: balance; }
+.primary {
+  @apply inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.secondary {
+  @apply inline-flex items-center justify-center rounded-xl border border-slate-300/90 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-2xs transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.elder-text {
+  @apply text-base sm:text-lg font-medium leading-relaxed text-slate-900;
+}
+
+.caption {
+  @apply text-slate-500;
 }
