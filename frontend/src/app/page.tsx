@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -303,26 +303,29 @@ export default function Home() {
   const handleTranscribe = useCallback(
     async (blob: Blob) => {
       setMode("analyzing");
+      const spokenFallback = (elderTranscript || finalTranscript || "").trim();
       try {
-        const asr = await api.transcribeAudio(blob);
-        const transcript = (asr?.transcript || elderTranscript || "").trim();
+        const asr = await api.transcribeAudio(blob, voiceLang);
+        const asrText = (asr?.transcript || "").trim();
+        const hasAsrConfidence = typeof asr?.confidence === "number" && asr.confidence > 0;
+        const transcript = asrText && (hasAsrConfidence || !spokenFallback) ? asrText : spokenFallback;
+        const effectiveConf = transcript === spokenFallback && !hasAsrConfidence ? 0.88 : (asr?.confidence ?? 0.9);
         if (transcript) {
-          await sendMessage(transcript, asr?.confidence, asr?.language || voiceLang);
+          await sendMessage(transcript, effectiveConf, voiceLang || asr?.language || "en");
         } else {
           setError("No speech detected or transcription returned empty. Try typing or speaking closer to the mic.");
           setMode("idle");
         }
       } catch (e: any) {
-        const fallback = elderTranscript.trim();
-        if (fallback) {
-          await sendMessage(fallback, 0.8, voiceLang);
+        if (spokenFallback) {
+          await sendMessage(spokenFallback, 0.88, voiceLang);
         } else {
           setError(e?.message || "Audio transcription failed. Check backend/CORS or type your message below.");
           setMode("idle");
         }
       }
     },
-    [sendMessage, voiceLang, elderTranscript]
+    [sendMessage, voiceLang, elderTranscript, finalTranscript]
   );
 
   const stopRecording = useCallback(() => {

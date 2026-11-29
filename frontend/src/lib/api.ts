@@ -84,9 +84,12 @@ export const api = {
     request(`/api/sessions/${sessionId}/turns`).then((r) => r.json()),
 
   // ---------- Audio ----------
-  transcribeAudio: (blob: Blob) => {
+  transcribeAudio: (blob: Blob, language?: string) => {
     const form = new FormData();
     form.append("file", blob, "audio.webm");
+    if (language) {
+      form.append("language", language);
+    }
     return request("/api/audio/transcribe", { method: "POST", body: form }).then((r) => r.json());
   },
   synthesizeSpeech: (text: string, language: string) =>
