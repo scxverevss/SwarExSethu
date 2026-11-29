@@ -1,13 +1,22 @@
-﻿/**
+/**
  * SwarExSethu frontend API client.
  * Reads NEXT_PUBLIC_API_URL (default http://localhost:8000).
  */
 
-const apiEnvUrl = (
-  globalThis as { process?: { env?: Record<string, string | undefined> } }
-).process?.env?.NEXT_PUBLIC_API_URL;
+function getApiBase(): string {
+  const raw = (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+  if (raw) return raw;
+  if (
+    typeof window !== "undefined" &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "127.0.0.1"
+  ) {
+    return "https://swarexsethu-backend.onrender.com";
+  }
+  return "http://localhost:8000";
+}
 
-const BASE = apiEnvUrl ? apiEnvUrl : "http://localhost:8000";
+const BASE = getApiBase();
 
 async function request(path: string, opts: RequestInit = {}): Promise<Response> {
   const isFormData = typeof FormData !== "undefined" && opts.body instanceof FormData;
