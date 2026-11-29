@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -181,15 +181,44 @@ export default function Home() {
     [browserSpeak, windDownActive]
   );
 
+  const ensureSession = useCallback(async () => {
+    if (session?.id) return session;
+    const activeProfileId = selectedProfileId || profiles[0]?.id;
+    if (!activeProfileId) {
+      setError("Please create or select an elder profile first on the Profiles page.");
+      return null;
+    }
+    const started = await api.startSession(activeProfileId);
+    setSession(started);
+    setTurns([]);
+    setAssistantText(started.reply_text || "");
+    setVoiceLang(started.language || voiceLang);
+    setMeds(
+      (started.medications_to_confirm || []).map((m: any) => ({
+        id: m.id,
+        name: m.name,
+        dosage: m.dosage,
+        time_slot: m.time_slot,
+        spoken_alias: m.spoken_alias,
+        checked: false,
+      }))
+    );
+    return started;
+  }, [session, selectedProfileId, profiles, voiceLang]);
+
   const startSession = useCallback(async () => {
-    if (!selectedProfileId) return;
+    const activeProfileId = selectedProfileId || profiles[0]?.id;
+    if (!activeProfileId) {
+      setError("Please create or select an elder profile first.");
+      return;
+    }
     setMode("analyzing");
     setError("");
     try {
-      const started = await api.startSession(selectedProfileId);
+      const started = await api.startSession(activeProfileId);
       setSession(started);
       setTurns([]);
-      setAssistantText(started.reply_text);
+      setAssistantText(started.reply_text || "");
       setVoiceLang(started.language || voiceLang);
       setMeds(
         (started.medications_to_confirm || []).map((m: any) => ({
@@ -201,13 +230,15 @@ export default function Home() {
           checked: false,
         }))
       );
-      await speakText(started.reply_text, started.language || voiceLang);
+      if (started.reply_text) {
+        await speakText(started.reply_text, started.language || voiceLang);
+      }
       setMode("idle");
     } catch (e: any) {
       setError(e?.message || "Could not start check-in");
       setMode("idle");
     }
-  }, [selectedProfileId, voiceLang, speakText]);
+  }, [selectedProfileId, profiles, voiceLang, speakText]);
 
   const toggleMed = useCallback((id: number, taken: boolean) => {
     setMeds((prev) => prev.map((m) => (m.id === id ? { ...m, checked: taken } : m)));
@@ -225,24 +256,24 @@ export default function Home() {
     async (text: string, confidence?: number, lang?: string) => {
       const clean = text.trim();
       if (!clean) return;
-      if (!session?.id) {
-        setError("Tap Start Check-In first so your message is recorded.");
-        setMode("idle");
-        return;
-      }
       setError("");
       setMode("analyzing");
       setElderTranscript(clean);
       setFinalTranscript((p) => (p ? `${p} ${clean}` : clean));
       try {
-        const out = await api.sendMessage(session.id, {
+        const activeSession = await ensureSession();
+        if (!activeSession?.id) {
+          setMode("idle");
+          return;
+        }
+        const out = await api.sendMessage(activeSession.id, {
           text: clean,
           asr_confidence: confidence ?? 0.96,
           snr_db: snr || 28,
           language: lang || voiceLang,
           input_source: inputSource,
         });
-        setAssistantText(out.reply_text);
+        setAssistantText(out.reply_text || "");
         setVoiceLang(out.language || voiceLang);
         setSummary(out.summary || "");
         if (out.escalation) {
@@ -254,15 +285,19 @@ export default function Home() {
           });
         }
         try {
-          setTurns(await api.listTurns(session.id));
+          setTurns(await api.listTurns(activeSession.id));
         } catch {}
-        await speakText(out.reply_text, out.language || voiceLang);
+        if (out.reply_text) {
+          await speakText(out.reply_text, out.language || voiceLang);
+        } else {
+          setMode("idle");
+        }
       } catch (e: any) {
         setError(e?.message || "Could not send message");
         setMode("idle");
       }
     },
-    [session, voiceLang, snr, profile, inputSource, speakText]
+    [ensureSession, voiceLang, snr, profile, inputSource, speakText]
   );
 
   const handleTranscribe = useCallback(
@@ -270,17 +305,24 @@ export default function Home() {
       setMode("analyzing");
       try {
         const asr = await api.transcribeAudio(blob);
-        const transcript = (asr.transcript || "").trim();
+        const transcript = (asr?.transcript || elderTranscript || "").trim();
         if (transcript) {
-          await sendMessage(transcript, asr.confidence, asr.language || voiceLang);
+          await sendMessage(transcript, asr?.confidence, asr?.language || voiceLang);
         } else {
+          setError("No speech detected or transcription returned empty. Try typing or speaking closer to the mic.");
           setMode("idle");
         }
-      } catch {
-        setMode("idle");
+      } catch (e: any) {
+        const fallback = elderTranscript.trim();
+        if (fallback) {
+          await sendMessage(fallback, 0.8, voiceLang);
+        } else {
+          setError(e?.message || "Audio transcription failed. Check backend/CORS or type your message below.");
+          setMode("idle");
+        }
       }
     },
-    [sendMessage, voiceLang]
+    [sendMessage, voiceLang, elderTranscript]
   );
 
   const stopRecording = useCallback(() => {
@@ -311,26 +353,32 @@ export default function Home() {
         const data = new Uint8Array(analyser.frequencyBinCount);
         const meter = () => {
           analyser.getByteFrequencyData(data);
-          const avg = data.reduce((a: number, b: number) => a + b, 0) / data.length;
-          setVolume(Math.min(1, avg / 160));
-          setSnr(Math.min(60, Math.max(0, (avg - 40) / 2)));
+          const avg = data.length
+            ? data.reduce((a: number, b: number) => a + b, 0) / data.length
+            : 0;
+          const safeAvg = Number.isFinite(avg) ? avg : 0;
+          setVolume(Math.min(1, Math.max(0, safeAvg / 160)));
+          setSnr(Math.min(60, Math.max(0, (safeAvg - 40) / 2)));
           if (streamRef.current) {
             rafRef.current = requestAnimationFrame(meter);
           }
         };
         rafRef.current = requestAnimationFrame(meter);
       }
-      const rec = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const rec = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = rec;
       const chunks: Blob[] = [];
       rec.ondataavailable = (e: any) => {
-        if (e.data.size) chunks.push(e.data);
+        if (e.data && e.data.size) chunks.push(e.data);
       };
       rec.onstop = async () => {
         setIsRecording(false);
         streamRef.current?.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
-        if (audioCtxRef.current) {
+        if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
           try {
             await audioCtxRef.current.close();
           } catch {}
@@ -340,7 +388,7 @@ export default function Home() {
         rafRef.current = null;
         setVolume(0);
         setSnr(0);
-        const blob = new Blob(chunks, { type: "audio/webm" });
+        const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
         await handleTranscribe(blob);
       };
       rec.start(200);
@@ -352,15 +400,15 @@ export default function Home() {
   }, [handleTranscribe, windDownActive]);
 
   const handleMicToggle = useCallback(async () => {
-    if (!session && selectedProfileId) {
-      await startSession();
-    }
     if (isRecording) {
       stopRecording();
       return;
     }
+    if (!session?.id) {
+      await ensureSession();
+    }
     startRecording();
-  }, [session, selectedProfileId, startSession, isRecording, startRecording, stopRecording]);
+  }, [session?.id, ensureSession, isRecording, startRecording, stopRecording]);
 
   useEffect(() => {
     if (!isRecording) return;
@@ -373,17 +421,22 @@ export default function Home() {
     rec.lang = voiceLang === "en" ? "en-IN" : `${voiceLang}-IN`;
     recognitionRef.current = rec;
     rec.onresult = (e: any) => {
-      let interim = "";
+      let finalChunk = "";
+      let interimChunk = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const chunk = e.results[i][0].transcript;
         if (e.results[i].isFinal) {
-          setElderTranscript((p) => (p ? `${p} ${chunk.trim()}` : chunk.trim()));
+          finalChunk += ` ${chunk.trim()}`;
         } else {
-          interim += chunk;
+          interimChunk += chunk;
         }
       }
-      if (interim) {
-        setElderTranscript((p) => (p ? `${p} ${interim}` : interim));
+      if (finalChunk.trim()) {
+        setFinalTranscript((p) => (p ? `${p} ${finalChunk.trim()}` : finalChunk.trim()));
+      }
+      const combined = `${finalChunk} ${interimChunk}`.trim();
+      if (combined) {
+        setElderTranscript(combined);
       }
     };
     rec.onend = () => {
@@ -433,7 +486,7 @@ export default function Home() {
                   className="w-full"
                 >
                   <option value="">
-                    {loadingProfiles ? "…" : profiles.length ? t.selectProfile : t.noProfile}
+                    {loadingProfiles ? "..." : profiles.length ? t.selectProfile : t.noProfile}
                   </option>
                   {profiles.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -604,12 +657,12 @@ export default function Home() {
                   <input
                     value={draftUtterance}
                     onChange={(e) => setDraftUtterance(e.target.value)}
-                    placeholder="Type or dictate with Wispr Flow…"
+                    placeholder="Type or dictate with Wispr Flow..."
                     className="flex-1"
                   />
                   <button
                     type="submit"
-                    disabled={!draftUtterance.trim() || !session || mode === "analyzing"}
+                    disabled={!draftUtterance.trim() || mode === "analyzing"}
                     className="primary shrink-0 text-xs sm:text-sm"
                   >
                     <Send className="mr-1.5 h-3.5 w-3.5" /> Send
@@ -652,14 +705,14 @@ export default function Home() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50">
                 <div className="flex h-36 items-center justify-center border-b border-indigo-100/80 bg-gradient-to-br from-indigo-50 via-white to-slate-50 px-4">
-  <svg viewBox="0 0 240 110" className="h-28 w-full max-w-[220px]" aria-hidden="true">
-    <circle cx="72" cy="42" r="18" fill="#c7d2fe" />
-    <path d="M44 88c2-15 14-24 28-24s26 9 28 24" fill="#4f46e5" opacity="0.85" />
-    <circle cx="164" cy="44" r="16" fill="#a7f3d0" />
-    <path d="M138 88c2-14 13-22 26-22s24 8 26 22" fill="#0d9488" opacity="0.85" />
-    <path d="M104 42h32M114 33l-10 9 10 9M126 33l10 9-10 9" stroke="#334155" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-  </svg>
-</div>
+                  <svg viewBox="0 0 240 110" className="h-28 w-full max-w-[220px]" aria-hidden="true">
+                    <circle cx="72" cy="42" r="18" fill="#c7d2fe" />
+                    <path d="M44 88c2-15 14-24 28-24s26 9 28 24" fill="#4f46e5" opacity="0.85" />
+                    <circle cx="164" cy="44" r="16" fill="#a7f3d0" />
+                    <path d="M138 88c2-14 13-22 26-22s24 8 26 22" fill="#0d9488" opacity="0.85" />
+                    <path d="M104 42h32M114 33l-10 9 10 9M126 33l10 9-10 9" stroke="#334155" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                  </svg>
+                </div>
                 <div className="p-3.5">
                   <div className="text-sm font-semibold text-slate-900">{t.careCheckinLabel}</div>
                   <p className="mt-0.5 text-xs text-slate-600">{t.careCheckinDesc}</p>
@@ -667,13 +720,13 @@ export default function Home() {
               </div>
               <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50">
                 <div className="flex h-36 items-center justify-center border-b border-emerald-100/80 bg-gradient-to-br from-emerald-50 via-white to-slate-50 px-4">
-  <svg viewBox="0 0 240 110" className="h-28 w-full max-w-[220px]" aria-hidden="true">
-    <rect x="52" y="28" width="64" height="54" rx="10" fill="#ffffff" stroke="#0d9488" strokeWidth="2.5" />
-    <path d="M84 43v24M72 55h24" stroke="#0d9488" strokeWidth="3" strokeLinecap="round" />
-    <rect x="134" y="34" width="54" height="20" rx="10" fill="#e0e7ff" stroke="#4f46e5" strokeWidth="2" />
-    <rect x="134" y="62" width="42" height="16" rx="8" fill="#d1fae5" stroke="#059669" strokeWidth="2" />
-  </svg>
-</div>
+                  <svg viewBox="0 0 240 110" className="h-28 w-full max-w-[220px]" aria-hidden="true">
+                    <rect x="52" y="28" width="64" height="54" rx="10" fill="#ffffff" stroke="#0d9488" strokeWidth="2.5" />
+                    <path d="M84 43v24M72 55h24" stroke="#0d9488" strokeWidth="3" strokeLinecap="round" />
+                    <rect x="134" y="34" width="54" height="20" rx="10" fill="#e0e7ff" stroke="#4f46e5" strokeWidth="2" />
+                    <rect x="134" y="62" width="42" height="16" rx="8" fill="#d1fae5" stroke="#059669" strokeWidth="2" />
+                  </svg>
+                </div>
                 <div className="p-3.5">
                   <div className="text-sm font-semibold text-slate-900">{t.careMedsLabel}</div>
                   <p className="mt-0.5 text-xs text-slate-600">{t.careMedsDesc}</p>
@@ -716,7 +769,7 @@ export default function Home() {
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  disabled={!session || mode === "analyzing"}
+                  disabled={mode === "analyzing"}
                   onClick={() =>
                     sendMessage("I took my morning medicine and slept well.", 0.98, "en")
                   }
@@ -726,7 +779,7 @@ export default function Home() {
                 </button>
                 <button
                   type="button"
-                  disabled={!session || mode === "analyzing"}
+                  disabled={mode === "analyzing"}
                   onClick={() =>
                     sendMessage(
                       "I am having severe chest pain and feeling very dizzy right now.",
