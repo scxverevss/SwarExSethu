@@ -68,6 +68,7 @@ async def create_profile(payload: UserProfileCreate, db: AsyncSession = Depends(
     profile = UserProfile(**payload.model_dump())
     db.add(profile)
     await db.flush()
+    await db.commit()
     await db.refresh(profile)
     return profile
 
@@ -89,6 +90,7 @@ async def update_profile(profile_id: int, payload: UserProfileUpdate,
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(profile, field, value)
     await db.flush()
+    await db.commit()
     await db.refresh(profile)
     return profile
 
